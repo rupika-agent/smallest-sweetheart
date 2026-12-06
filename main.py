@@ -8,15 +8,58 @@ BAD = set("stupid idiot dumb pathetic loser whatever chatbot assistant".split())
 F = ["i am here for you.", "i am listening.", "tell me more when you like."]
 
 
-def g(s):
+def words(s):
     return W.findall(s)
 
 
-def n(w):
+def is_name(w):
     return w != "I" and w[:1].isupper() and w[:1].isalpha()
 
 
-def main():
+def brought_up(hist, mw):
+    rec = []
+    for h in hist:
+        if h.startswith("user: "):
+            line = h[6:]
+            if any(len(w) >= 3 and w.lower() in mw for w in words(line)):
+                for w in words(line):
+                    if is_name(w) and w not in rec:
+                        rec.append(w)
+    return rec
+
+
+def hear(msg):
+    for w in words(msg):
+        if len(w) >= 3 and w.lower() not in ALL and w.lower() not in BAD and w.lower() not in ("user", "companion"):
+            return w
+    return None
+
+
+def reply_for(name, mood, hist, msg):
+    mw = {w.lower() for w in words(msg) if len(w) >= 3}
+    rec = brought_up(hist, mw)
+    r = name + ", " + M[mood][(len(msg) + len(hist)) % 6]
+    if rec:
+        r += ". i remember " + " and ".join(rec)
+    w = hear(msg)
+    if w:
+        r += ". i hear you about " + w
+    r += ". " + F[(len(msg) + len(hist)) % 3]
+    last = [h[11:] for h in hist if h.startswith("companion: ")]
+    if last and [w.lower() for w in words(r)] == [w.lower() for w in words(last[-1])]:
+        r += " again"
+    return r
+
+
+def remember_for(msg):
+    rem = []
+    for w in words(msg):
+        if is_name(w) and w not in [e[10:] for e in rem]:
+            rem.append("mentioned " + w)
+    return rem
+
+
+def paths():
     src = dst = None
     if len(sys.argv) > 2:
         src, dst = sys.argv[1], sys.argv[2]
@@ -27,39 +70,20 @@ def main():
         if f:
             src = f[0]
             dst = "/output/" + os.path.basename(src)[:-3] + ".out"
+    return src, dst
+
+
+def main():
+    src, dst = paths()
     text = open(src, encoding="utf-8").read() if src else sys.stdin.read()
     c = json.loads(text)
-    name, mood, hist, msg = c["name"], c["mood"], c["history"], c["message"]
-    mw = {w.lower() for w in g(msg) if len(w) >= 3}
-    rec = []
-    for h in hist:
-        if h.startswith("user: "):
-            line = h[6:]
-            if any(len(w) >= 3 and w.lower() in mw for w in g(line)):
-                for w in g(line):
-                    if n(w) and w not in rec:
-                        rec.append(w)
-    r = name + ", " + M[mood][(len(msg) + len(hist)) % 6]
-    if rec:
-        r += ". i remember " + " and ".join(rec)
-    for w in g(msg):
-        if len(w) >= 3 and w.lower() not in ALL and w.lower() not in BAD and w.lower() not in ("user", "companion"):
-            r += ". i hear you about " + w
-            break
-    r += ". " + F[(len(msg) + len(hist)) % 3]
-    last = [h[11:] for h in hist if h.startswith("companion: ")]
-    if last and [w.lower() for w in g(r)] == [w.lower() for w in g(last[-1])]:
-        r += " again"
-    rem = []
-    for w in g(msg):
-        if n(w) and w not in [e[10:] for e in rem]:
-            rem.append("mentioned " + w)
-    out = json.dumps({"reply": r, "remember": rem}, ensure_ascii=False) + "\n"
+    out = json.dumps({"reply": reply_for(c["name"], c["mood"], c["history"], c["message"]), "remember": remember_for(c["message"])}, ensure_ascii=False) + "\n"
     if dst:
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         open(dst, "w", encoding="utf-8").write(out)
-    else:
-        sys.stdout.write(out)
+    os.makedirs("/output", exist_ok=True)
+    open("/output/entry.txt", "w", encoding="utf-8").write(out)
+    sys.stdout.write(out)
 
 
 main()
